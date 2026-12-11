@@ -1,17 +1,56 @@
 server:
-  port: 80
-
+  port: ${SERVER_PORT:80}
 
 spring:
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://${MYSQL_ADDRESS}/${MYSQL_DATABASE:springboot_demo}
+    url: jdbc:mysql://${MYSQL_ADDRESS}/${MYSQL_DATABASE:zhou_shop}?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
     username: ${MYSQL_USERNAME}
     password: ${MYSQL_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 30000
   mvc:
     view:
       suffix: .html
       prefix: /
+  jackson:
+    default-property-inclusion: always
 
 mybatis:
   mapper-locations: classpath*:mapper/*Mapper.xml
+  configuration:
+    map-underscore-to-camel-case: true
+
+logging:
+  level:
+    root: INFO
+    com.tencent.wxcloudrun: INFO
+
+# 应用自有配置：全部来自环境变量，启动集中校验（见 AppConfig）
+app:
+  admin-secret: ${ADMIN_SECRET:}
+  http-admin-token: ${HTTP_ADMIN_TOKEN:}
+  pay-mode: ${PAY_MODE:mock}
+  order-expire-minutes: ${ORDER_EXPIRE_MINUTES:30}
+  qq-min-len: ${QQ_MIN_LEN:5}
+  qq-max-len: ${QQ_MAX_LEN:12}
+  limit-per-qq-series: ${LIMIT_PER_QQ_SERIES:1}
+  watermark:
+    font-file: ${WATERMARK_FONT_FILE:classpath:fonts/watermark.ttf}
+    font-size: ${WATERMARK_FONT_SIZE:48}
+    color: ${WATERMARK_COLOR:#ffffff}
+    opacity: ${WATERMARK_OPACITY:0.22}
+    gap-x: ${WATERMARK_GAP_X:220}
+    gap-y: ${WATERMARK_GAP_Y:160}
+    angle: ${WATERMARK_ANGLE:-22}
+    lines: ${WATERMARK_LINES:signature|qq}
+  cos:
+    secret-id: ${COS_SECRET_ID:}
+    secret-key: ${COS_SECRET_KEY:}
+    bucket: ${COS_BUCKET:}
+    region: ${COS_REGION:ap-shanghai}
+    # 私有原图前缀路径（仅后端内部读取）；预览与成品为公有读
+    origin-prefix: ${COS_ORIGIN_PREFIX:origin/}
+    out-prefix: ${COS_OUT_PREFIX:out/}

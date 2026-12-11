@@ -1,122 +1,70 @@
-# wxcloudrun-springboot
-[![GitHub license](https://img.shields.io/github/license/WeixinCloud/wxcloudrun-express)](https://github.com/WeixinCloud/wxcloudrun-express)
-![GitHub package.json dependency version (prod)](https://img.shields.io/badge/maven-3.6.0-green)
-![GitHub package.json dependency version (prod)](https://img.shields.io/badge/jdk-11-green)
+# 千禾小铺 · 插画售卖小程序后端（微信云托管）
 
-微信云托管 Java Springboot 框架模版，实现简单的计数器读写接口，使用云托管 MySQL 读写、记录计数值。
+基于**微信云托管 Spring Boot + MySQL + 腾讯云 COS** 的全栈后端，由原微信云开发云函数后端完整迁移而来，API 契约 100% 兼容。前端在 `../zhouShop-wechat`（小程序 + 管理后台）。
 
-![](https://qcloudimg.tencent-cloud.cn/raw/be22992d297d1b9a1a5365e606276781.png)
+> 需求来源：`../插画小程序需求修改说明.md`（v6，10 个修改点）。
 
+## 技术栈与分层
+
+```
+小程序 wx.cloud.callContainer ─┐
+                               ├─→ ApiController → ActionRouter → Service → MyBatis DAO
+管理后台 fetch HTTPS 公网域名 ─┘                              ├─ MySQL (zhou_shop, 7 表)
+                                                              └─ COS (原图私有 / 预览 / 成品)
+```
+
+- **Controller**：统一 `POST /api` 入口，解析 `{action,data}`、读网关注入的 `X-WX-OPENID`、包装统一响应。
+- **Router**：action → handler 映射 + 四级鉴权（public/buyer/bind/admin），不写业务。
+- **Service**：全部业务规则（认证、目录、订单、藏品、水印、管理后台），不依赖 HTTP 对象。
+- **DAO**：MyBatis 注解 Mapper，7 张表对应原 7 个云开发集合。
+- **基础设施**：集中配置环境变量校验、类型化 `BizError` + 统一响应、结构化日志（requestId 贯穿、敏感信息打码）、CORS、健康检查 `/health`。
+
+## 关键业务规则（对齐 v6）
+
+- 比价自动切打包：单买合计 > 打包价 → 切 package + 本期全部未购图，不弹窗。
+- 已购图不重复扣费；本 QQ 本期建单/购买达上限则拒单。
+- 下单不发展品权限；`order.pay` 幂等抢占 `payStatus 0→1` 后逐张发 `user_pic`。
+- 藏品移动：水印合成成功写 `watermarkStatus=done` + `outFileUrl`，从未打水印移入已打水印；预览阶段显示缩略图、成品阶段显示水印图，名称通过 `picName` 快照不错位。
+- 批量水印：固定模板（java.awt + 随包中文字体，平铺/-22°/透明/无损 PNG）、署名仅汉字且字数=档位（1/2/4）、QQ 只读快照、本批锁定不可重做、新批可换名（`lastSignature` 记忆）、部分成功互不影响。
+- 原图保护：高清原图 `originUrl` 是 COS 私有 Key，接口绝不返回；合成读原图、输出无损成品。
 
 ## 快速开始
-前往 [微信云托管快速开始页面](https://developers.weixin.qq.com/miniprogram/dev/wxcloudrun/src/basic/guide.html)，选择相应语言的模板，根据引导完成部署。
 
-## 本地调试
-下载代码在本地调试，请参考[微信云托管本地调试指南](https://developers.weixin.qq.com/miniprogram/dev/wxcloudrun/src/guide/debug/)。
+1. 按 [docs/CLOUDRUN-DEPLOY.md](docs/CLOUDRUN-DEPLOY.md) 准备云托管环境 `prod-d1gcnstiz5634f0dc`、MySQL、COS。
+2. 执行 `src/main/resources/db.sql` 建库建表。
+3. 配置环境变量（见 `.env.example`）：MySQL、`ADMIN_SECRET`、COS 密钥等。
+4. 部署 `zhoushop-api` 服务（Dockerfile 多阶段构建，Java 17）。
+5. （可选）用 `--seed` 灌入演示数据。
 
-## 实时开发
-代码变动时，不需要重新构建和启动容器，即可查看变动后的效果。请参考[微信云托管实时开发指南](https://developers.weixin.qq.com/miniprogram/dev/wxcloudrun/src/guide/debug/dev.html)
+## 本地编译与测试
 
-## Dockerfile最佳实践
-请参考[如何提高项目构建效率](https://developers.weixin.qq.com/miniprogram/dev/wxcloudrun/src/scene/build/speed.html)
-
-## 目录结构说明
-~~~
-.
-├── Dockerfile                      Dockerfile 文件
-├── LICENSE                         LICENSE 文件
-├── README.md                       README 文件
-├── container.config.json           模板部署「服务设置」初始化配置（二开请忽略）
-├── mvnw                            mvnw 文件，处理mevan版本兼容问题
-├── mvnw.cmd                        mvnw.cmd 文件，处理mevan版本兼容问题
-├── pom.xml                         pom.xml文件
-├── settings.xml                    maven 配置文件
-├── springboot-cloudbaserun.iml     项目配置文件
-└── src                             源码目录
-    └── main                        源码主目录
-        ├── java                    业务逻辑目录
-        └── resources               资源文件目录
-~~~
-
-
-## 服务 API 文档
-
-### `GET /api/count`
-
-获取当前计数
-
-#### 请求参数
-
-无
-
-#### 响应结果
-
-- `code`：错误码
-- `data`：当前计数值
-
-##### 响应结果示例
-
-```json
-{
-  "code": 0,
-  "data": 42
-}
+```bash
+mvn clean test        # 业务规则单测（署名/比价/QQ/订单号等）
+mvn clean package     # 打可执行 jar
 ```
 
-#### 调用示例
+## 目录结构
 
 ```
-curl https://<云托管服务域名>/api/count
+src/main/java/com/tencent/wxcloudrun/
+├── WxCloudRunApplication.java    启动 + MapperScan
+├── config/     ApiResponse / AppConfig / WebConfig(CORS)
+├── common/     ErrorCode / BizError / Assert / RequestContext
+├── controller/ ApiController / HealthController / IndexController
+├── router/     ActionRouter（action 映射 + 鉴权）
+├── service/    Auth / Catalog / Order / Collection / Config / Watermark / Admin / Seed
+├── dao/        7 个 MyBatis Mapper
+├── domain/     7 个实体
+├── storage/    CosStorage（替代云函数 uploadFile/downloadFile）
+└── util/       Ids / Jsons / Masks
+src/main/resources/
+├── application.yml   环境变量映射
+├── db.sql            7 张表 + 默认配置
+└── fonts/watermark.ttf  中文字体（水印署名渲染）
 ```
 
+## 说明
 
-
-### `POST /api/count`
-
-更新计数，自增或者清零
-
-#### 请求参数
-
-- `action`：`string` 类型，枚举值
-  - 等于 `"inc"` 时，表示计数加一
-  - 等于 `"clear"` 时，表示计数重置（清零）
-
-##### 请求参数示例
-
-```
-{
-  "action": "inc"
-}
-```
-
-#### 响应结果
-
-- `code`：错误码
-- `data`：当前计数值
-
-##### 响应结果示例
-
-```json
-{
-  "code": 0,
-  "data": 42
-}
-```
-
-#### 调用示例
-
-```
-curl -X POST -H 'content-type: application/json' -d '{"action": "inc"}' https://<云托管服务域名>/api/count
-```
-
-## 使用注意
-如果不是通过微信云托管控制台部署模板代码，而是自行复制/下载模板代码后，手动新建一个服务并部署，需要在「服务设置」中补全以下环境变量，才可正常使用，否则会引发无法连接数据库，进而导致部署失败。
-- MYSQL_ADDRESS
-- MYSQL_PASSWORD
-- MYSQL_USERNAME
-以上三个变量的值请按实际情况填写。如果使用云托管内MySQL，可以在控制台MySQL页面获取相关信息。
-
-
-## License
-
-[MIT](./LICENSE)
+- 支付为模拟模式，真实微信支付接入位已预留（见部署文档第 6 节）。
+- 中文字体约 22MB 随包打入镜像；如需瘦身可用 fonttools 子集化后替换。
+- API 契约与错误码见原工程 `../zhouShop-wechat/docs/ARCHITECTURE.md`。
